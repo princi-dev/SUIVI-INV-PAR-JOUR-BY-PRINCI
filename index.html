@@ -978,18 +978,24 @@
             return firstDateMap;
         }
 
-        function canonicaliserBinome(rawAgent) {
-            const clean = rawAgent.trim();
-            if (!clean) return "Tsy voalaza";
-            if (!clean.includes("/")) return clean;
+       function canonicaliserBinome(rawAgent) {
+    const clean = rawAgent.trim();
+    if (!clean) return "Tsy voalaza";
 
-            const membres = clean.split("/")
-                .map(m => m.trim())
-                .filter(m => m !== "");
+    // Esorina ny REGUL2026 na mandeha irery na miaraka amin'olon-kafa (sarahan'ny "/" na ",")
+    const membres = clean.split(/[\/,]/)
+        .map(m => m.trim())
+        .filter(m => m !== "" && m.toUpperCase() !== "REGUL2026");
 
-            membres.sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
-            return membres.join("/");
-        }
+    // Raha REGUL2026 irery no tao dia mamerina string foana ("") mba tsy ho raisina
+    if (membres.length === 0) return "";
+    if (membres.length === 1) return membres[0];
+
+    // Alahatra araka ny abidy ny anaran'ny mpikambana ao amin'ny binôme
+    membres.sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' }));
+    return membres.join("/");
+}
+
 
         function construireMappingBinomesSemaine(bornes) {
             const binomeLookup = {};
@@ -1021,42 +1027,64 @@
             return binomeLookup;
         }
 
-        function construireMappingBinomes(targetDateStr) {
-            const binomeLookup = {};
-            allRowsData.forEach(row => {
-                if (!estLigneValidePourPage(row)) return;
+       function construireMappingBinomes(targetDateStr) {
+    const binomeLookup = {};
+    allRowsData.forEach(row => {
+        if (!estLigneValidePourPage(row)) return;
 
-                const refCell = row.c.at(0);
-                const agentCell = row.c.at(1);
-                const dateCell = getActiveDateCell(row);
+        const refCell = row.c.at(0);
+        const agentCell = row.c.at(1);
+        const dateCell = getActiveDateCell(row);
 
-                if (refCell && refCell.v && dateCell) {
-                    const dateOnly = extractDateOnly(dateCell);
-                    if (dateOnly === targetDateStr) {
-                        const rawAgent = (agentCell && agentCell.v) ? String(agentCell.v).trim() : "";
-                        if (rawAgent !== "" && rawAgent.includes("/")) {
-                            const canonique = canonicaliserBinome(rawAgent);
-                            const membres = canonique.split("/");
-                            membres.forEach(membre => {
-                                const key = membre.toUpperCase();
-                                if (!binomeLookup[key]) {
-                                    binomeLookup[key] = canonique;
-                                }
-                            });
+        if (refCell && refCell.v && dateCell) {
+            const dateOnly = extractDateOnly(dateCell);
+            if (dateOnly === targetDateStr) {
+                let rawAgent = (agentCell && agentCell.v) ? String(agentCell.v).trim() : "";
+                
+                // Esory aloha izay rehetra ahitana REGUL2026 tsy ho tafiditra amin'ny binôme
+                rawAgent = rawAgent
+                    .split(/[\/,]/)
+                    .map(p => p.trim())
+                    .filter(p => p !== "" && !p.toUpperCase().includes("REGUL2026"))
+                    .join("/");
+
+                if (rawAgent !== "" && rawAgent.includes("/")) {
+                    const canonique = canonicaliserBinome(rawAgent);
+                    const membres = canonique.split("/");
+                    membres.forEach(membre => {
+                        const key = membre.trim().toUpperCase();
+                        if (!binomeLookup[key]) {
+                            binomeLookup[key] = canonique;
                         }
-                    }
+                    });
                 }
-            });
-            return binomeLookup;
+            }
         }
+    });
+    return binomeLookup;
+}
 
-        function normaliserAgent(rawAgent, binomeLookup) {
-            const clean = rawAgent.trim();
-            if (!clean) return "Tsy voalaza";
-            if (clean.includes("/")) return canonicaliserBinome(clean);
-            const key = clean.toUpperCase();
-            return binomeLookup[key] ? binomeLookup[key] : clean;
-        }
+function normaliserAgent(rawAgent, binomeLookup) {
+    if (!rawAgent) return "Tsy voalaza";
+
+    // Esory ny "REGUL2026" na mitokana na miaraka amin'ny faingo/tsipika
+    const parties = rawAgent
+        .split(/[\/,]/)
+        .map(p => p.trim())
+        .filter(p => p !== "" && !p.toUpperCase().includes("REGUL2026"));
+
+    // Raha tsy nisy afa-tsy "REGUL2026" ihany tao
+    if (parties.length === 0) return "REGUL2026";
+
+    if (parties.length > 1) {
+        return canonicaliserBinome(parties.join("/"));
+    }
+
+    const clean = parties[0];
+    const key = clean.toUpperCase();
+    return binomeLookup[key] ? binomeLookup[key] : clean;
+}
+
 
         function isAgentSelected(agentName) {
             if (selectedAgentsSet.has("ALL")) return true;
@@ -1103,26 +1131,28 @@
 
             semaineEl.textContent = refsSemaineSet.size;
         }
-        function chargerDonnees() {
-            const statusEl = document.getElementById("statusMsg");
-            statusEl.textContent = "ACTUALISATION ENCOURS...";
+       function chargerDonnees() {
+    const statusEl = document.getElementById("statusMsg");
+    statusEl.textContent = "ACTUALISATION ENCOURS...";
 
-            const oldScript = document.getElementById("googleSheetsJsonp");
-            if (oldScript) oldScript.remove();
+    const oldScript = document.getElementById("googleSheetsJsonp");
+    if (oldScript) oldScript.remove();
 
-            const query = encodeURIComponent("SELECT C, K, P, L, G, A, B WHERE C IS NOT NULL AND (P IS NOT NULL OR A IS NOT NULL)");
-            const host = "docs." + "google.com";
-            const url = `https://${host}/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=responseHandler:traiterReponseSheets&sheet=${encodeURIComponent(SHEET_NAME)}&tq=${query}`;
+    const query = encodeURIComponent(
+        "SELECT C, K, P, L, G, A, B WHERE C IS NOT NULL AND (P IS NOT NULL OR A IS NOT NULL) AND (K IS NULL OR NOT UPPER(K) CONTAINS 'REGUL2026')"
+    );
+    const host = "docs." + "google.com";
+    const url = `https://${host}/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=responseHandler:traiterReponseSheets&sheet=${encodeURIComponent(SHEET_NAME)}&tq=${query}`;
 
-            const script = document.createElement("script");
-            script.id = "googleSheetsJsonp";
-            script.src = url;
-            script.onerror = function () {
-                document.getElementById("uniqueCount").textContent = "!";
-                statusEl.textContent = "ERREUR DE CHARGEMENT.";
-            };
-            document.body.appendChild(script);
-        }
+    const script = document.createElement("script");
+    script.id = "googleSheetsJsonp";
+    script.src = url;
+    script.onerror = function () {
+        document.getElementById("uniqueCount").textContent = "!";
+        statusEl.textContent = "ERREUR DE CHARGEMENT.";
+    };
+    document.body.appendChild(script);
+}
 
         function traiterReponseSheets(data) {
             const statusEl = document.getElementById("statusMsg");
@@ -1406,236 +1436,273 @@
                 btnDetails.textContent = "DETAILS";
             }
         }
-    function exporterExcel() {
-    if (currentFilteredList.length === 0) {
-        alert("Tsy misy angona haondrana ho Excel amin'io daty na Agent io.");
-        return;
+function exporterExcel() {
+  if (currentFilteredList.length === 0) {
+    alert("Tsy misy angona haondrana ho Excel amin'io daty na Agent io.");
+    return;
+  }
+
+  const selectedIsoDate = document.getElementById("dateFilter").value;
+  const targetDateStr = formatInputDateToSheetFormat(selectedIsoDate);
+
+  let agentSuffix = "Tous";
+  if (!selectedAgentsSet.has("ALL") && selectedAgentsSet.size > 0) {
+    agentSuffix = Array.from(selectedAgentsSet)
+      .join("_")
+      .replace(/\s+/g, "_")
+      .replace(/\//g, "-");
+  }
+
+  const pageSuffix = currentPage === 2 ? "_DateReel" : "";
+  const dateColHeader = currentPage === 1 ? "Date Saisie" : "Date Réel";
+  const totalSemaineExcel = parseInt(document.getElementById("semaineCount").textContent, 10) || 0;
+
+  const binomeLookup = construireMappingBinomes(targetDateStr);
+  const firstDateMap = construireFirstDateParRef();
+  const localElementsCount = {};
+  const individualElementsCount = {};
+
+  allRowsData.forEach(row => {
+    if (!estLigneValidePourPage(row)) return;
+    const refCell = row.c.at(0);
+    const agentCell = row.c.at(1);
+    const dateCell = getActiveDateCell(row);
+    const elementCell = row.c.at(4);
+
+    if (refCell && refCell.v && dateCell) {
+      const refVal = String(refCell.v).trim().toUpperCase();
+      const rawAgent = (agentCell && agentCell.v) ? String(agentCell.v).trim() : "Tsy voalaza";
+      const rawElement = (elementCell && elementCell.v) ? String(elementCell.v).trim() : "";
+      const dateOnly = extractDateOnly(dateCell);
+      const finalAgent = normaliserAgent(rawAgent, binomeLookup);
+
+      const matchDate = (dateOnly === targetDateStr);
+      const matchAgent = isAgentSelected(finalAgent);
+
+      if (matchDate && matchAgent && refVal !== "") {
+        if (!firstDateMap[refVal] || firstDateMap[refVal].dateStr !== targetDateStr) return;
+
+        if (!localElementsCount[finalAgent]) localElementsCount[finalAgent] = 0;
+        if (rawElement !== "") localElementsCount[finalAgent] += 1;
+
+        const nomsIndiv = finalAgent.split(/[\/,]/).map(n => n.trim()).filter(n => n !== "");
+        nomsIndiv.forEach(nom => {
+          const cle = nom.toUpperCase();
+          if (cle.includes("REGUL2026")) return;
+          if (!individualElementsCount[cle]) individualElementsCount[cle] = 0;
+          if (rawElement !== "") individualElementsCount[cle] += 1;
+        });
+      }
+    }
+  });
+
+  const groupesParAgent = {};
+  const agentsIndividuelsMap = {};
+
+  currentFilteredList.forEach(item => {
+    const agentGroupe = item["Agent"] || "Tsy voalaza";
+    if (!groupesParAgent[agentGroupe]) {
+      groupesParAgent[agentGroupe] = [];
+    }
+    groupesParAgent[agentGroupe].push({
+      date: item["Date Saisie"],
+      ref: item["Référence"],
+      famille: item["Famille"]
+    });
+
+    const nomsSepares = agentGroupe.split(/[\/,]/).map(n => n.trim()).filter(n => n !== "");
+    const dejaComptePourCetteRef = new Set();
+
+    nomsSepares.forEach(nom => {
+      const cle = nom.toUpperCase();
+      // Esorina izay rehetra ahitana REGUL2026
+      if (cle.includes("REGUL2026")) return;
+
+      if (!dejaComptePourCetteRef.has(cle)) {
+        dejaComptePourCetteRef.add(cle);
+        if (!agentsIndividuelsMap[cle]) {
+          agentsIndividuelsMap[cle] = { nomAffiche: nom, total: 0 };
+        }
+        agentsIndividuelsMap[cle].total += 1;
+      }
+    });
+  });
+
+  const agentsTries = Object.keys(groupesParAgent).sort();
+
+  // ORDRE CROISSANT (ISA KELY MANKANY AMIN'NY LEHIBE)
+  const agentsIndividuelsTries = Object.values(agentsIndividuelsMap).sort((a, b) => {
+    if (a.total !== b.total) {
+      return a.total - b.total;
+    }
+    return a.nomAffiche.localeCompare(b.nomAffiche, 'fr', { sensitivity: 'base' });
+  });
+
+  const totalGeneral = currentFilteredList.length;
+
+  // Sivano izay rehetra ahitana REGUL2026 (na mitokana na anaty binôme)
+  const agentsPourMinMax = agentsTries.filter(
+    agent => !agent.toUpperCase().includes("REGUL2026")
+  );
+
+  let minCount = Infinity, minElem = Infinity, minAgents = [];
+  let maxCount = -Infinity, maxElem = -Infinity, maxAgents = [];
+
+  agentsPourMinMax.forEach(agent => {
+    const refCount = groupesParAgent[agent].length;
+    const elemCount = localElementsCount[agent] || 0;
+
+    if (refCount < minCount || (refCount === minCount && elemCount < minElem)) {
+      minCount = refCount;
+      minElem = elemCount;
+      minAgents = [agent];
+    } else if (refCount === minCount && elemCount === minElem) {
+      minAgents.push(agent);
     }
 
-    const selectedIsoDate = document.getElementById("dateFilter").value;
-    const targetDateStr = formatInputDateToSheetFormat(selectedIsoDate);
-    let agentSuffix = "Tous";
-    if (!selectedAgentsSet.has("ALL") && selectedAgentsSet.size > 0) {
-        agentSuffix = Array.from(selectedAgentsSet).join("_").replace(/\s+/g, "_").replace(/\//g, "-");
+    if (refCount > maxCount || (refCount === maxCount && elemCount > maxElem)) {
+      maxCount = refCount;
+      maxElem = elemCount;
+      maxAgents = [agent];
+    } else if (refCount === maxCount && elemCount === maxElem) {
+      maxAgents.push(agent);
+    }
+  });
+
+  if (minCount === Infinity) { minCount = 0; minElem = 0; }
+  if (maxCount === -Infinity) { maxCount = 0; maxElem = 0; }
+
+  const minAgentText = minAgents.length > 0 ? `${minAgents.join(", ")} (${minElem} élém.)` : "-";
+  const maxAgentText = maxAgents.length > 0 ? `${maxAgents.join(", ")} (${maxElem} élém.)` : "-";
+
+  let faibleCount = Infinity, faibleElem = Infinity, faibleAgents = [];
+  let fortCount = -Infinity, fortElem = -Infinity, fortAgents = [];
+
+  agentsIndividuelsTries.forEach(agObj => {
+    const refCount = agObj.total;
+    const elemCount = individualElementsCount[agObj.nomAffiche.toUpperCase()] || 0;
+
+    if (refCount < faibleCount || (refCount === faibleCount && elemCount < faibleElem)) {
+      faibleCount = refCount;
+      faibleElem = elemCount;
+      faibleAgents = [agObj.nomAffiche];
+    } else if (refCount === faibleCount && elemCount === faibleElem) {
+      faibleAgents.push(agObj.nomAffiche);
     }
 
-    const pageSuffix = currentPage === 2 ? "_DateReel" : "";
-    const dateColHeader = currentPage === 1 ? "Date Saisie" : "Date Réel";
-    const totalSemaineExcel = parseInt(document.getElementById("semaineCount").textContent, 10) || 0;
-    const binomeLookup = construireMappingBinomes(targetDateStr);
-    const firstDateMap = construireFirstDateParRef();
-    const localElementsCount = {};
-    const individualElementsCount = {};
+    if (refCount > fortCount || (refCount === fortCount && elemCount > fortElem)) {
+      fortCount = refCount;
+      fortElem = elemCount;
+      fortAgents = [agObj.nomAffiche];
+    } else if (refCount === fortCount && elemCount === fortElem) {
+      fortAgents.push(agObj.nomAffiche);
+    }
+  });
 
-    allRowsData.forEach(row => {
-        if (!estLigneValidePourPage(row)) return;
-        const refCell = row.c.at(0);
-        const agentCell = row.c.at(1);
-        const dateCell = getActiveDateCell(row);
-        const elementCell = row.c.at(4);
+  if (faibleCount === Infinity) { faibleCount = 0; faibleElem = 0; }
+  if (fortCount === -Infinity) { fortCount = 0; fortElem = 0; }
 
-        if (refCell && refCell.v && dateCell) {
-            const refVal = String(refCell.v).trim().toUpperCase();
-            const rawAgent = (agentCell && agentCell.v) ? String(agentCell.v).trim() : "Tsy voalaza";
-            const rawElement = (elementCell && elementCell.v) ? String(elementCell.v).trim() : "";
-            const dateOnly = extractDateOnly(dateCell);
-            const finalAgent = normaliserAgent(rawAgent, binomeLookup);
-            const matchDate = (dateOnly === targetDateStr);
-            const matchAgent = isAgentSelected(finalAgent);
-
-            if (matchDate && matchAgent && refVal !== "") {
-                if (!firstDateMap[refVal] || firstDateMap[refVal].dateStr !== targetDateStr) return;
-                if (!localElementsCount[finalAgent]) localElementsCount[finalAgent] = 0;
-                if (rawElement !== "") localElementsCount[finalAgent] += 1;
-
-                const nomsIndiv = finalAgent.split(/[\/,]/).map(n => n.trim()).filter(n => n !== "");
-                nomsIndiv.forEach(nom => {
-                    const cle = nom.toUpperCase();
-                    if (!individualElementsCount[cle]) individualElementsCount[cle] = 0;
-                    if (rawElement !== "") individualElementsCount[cle] += 1;
-                });
-            }
-        }
+  const faibleAgentText = faibleAgents.length > 0 ? `${faibleAgents.join(", ")} (${faibleElem} élém.)` : "-";
+  const fortAgentText = fortAgents.length > 0 ? `${fortAgents.join(", ")} (${fortElem} élém.)` : "-";
+  const leftRows = [];
+  agentsTries.forEach(agent => {
+    const liste = groupesParAgent[agent];
+    leftRows.push({ type: "agent-header", text: `AGENT : ${agent}` });
+    leftRows.push({ type: "col-header" });
+    liste.forEach((row, idx) => {
+      leftRows.push({ type: "data", index: idx + 1, ...row, odd: idx % 2 !== 0 });
     });
-    const groupesParAgent = {};
-    const agentsIndividuelsMap = {};
+    leftRows.push({ type: "total", agent: agent, count: liste.length });
+    leftRows.push({ type: "spacer" });
+  });
 
-    currentFilteredList.forEach(item => {
-        const agentGroupe = item["Agent"] || "Tsy voalaza";
-        if (!groupesParAgent[agentGroupe]) {
-            groupesParAgent[agentGroupe] = [];
-        }
-        groupesParAgent[agentGroupe].push({
-            date: item["Date Saisie"],
-            ref: item["Référence"],
-            famille: item["Famille"]
-        });
+  const totalGridRows = Math.max(leftRows.length, agentsIndividuelsTries.length + 4);
+  const finalGridRows = Math.max(totalGridRows, 13);
+  const bdr = "border: 1px solid #94a3b8;";
+  const cellPad = "padding: 3px 8px; vertical-align: middle;";
 
-        const nomsSepares = agentGroupe.split(/[\/,]/).map(n => n.trim()).filter(n => n !== "");
-        const dejaComptePourCetteRef = new Set();
-        nomsSepares.forEach(nom => {
-            const cle = nom.toUpperCase();
-            if (!dejaComptePourCetteRef.has(cle)) {
-                dejaComptePourCetteRef.add(cle);
-                if (!agentsIndividuelsMap[cle]) {
-                    agentsIndividuelsMap[cle] = { nomAffiche: nom, total: 0 };
-                }
-                agentsIndividuelsMap[cle].total += 1;
-            }
-        });
-    });
+  let tableHtml = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://w3.org">';
+  tableHtml += '<head><meta charset="UTF-8"><\/head><body>';
+  tableHtml += '<table style="border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt;">';
+  tableHtml += '<colgroup><col width="45"><col width="105"><col width="175"><col width="125"><col width="25"><col width="25"><col width="25"><col width="185"><col width="55"><col width="190"><col width="190"><\/colgroup><tbody>';
+  tableHtml += '<tr style="height: 36px;"><td colspan="4" style="font-size: 22pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">DETAILS<\/td><td><\/td><td><\/td><td><\/td><td colspan="4" style="font-size: 22pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">EVALUATION AGENT<\/td><\/tr>';
+  tableHtml += '<tr style="height: 14px;"><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><\/tr>';
 
-    const agentsTries = Object.keys(groupesParAgent).sort();
+  for (let r = 0; r < finalGridRows; r++) {
+    const rowHeight = (r === 7 || r === 11) ? "42px" : "24px";
+    tableHtml += `<tr style="height: ${rowHeight};">`;
 
-    // ORDRE CROISSANT (ISA KELY MANKANY AMIN'NY LEHIBE)
-    const agentsIndividuelsTries = Object.values(agentsIndividuelsMap).sort((a, b) => {
-        if (a.total !== b.total) {
-            return a.total - b.total;
-        }
-        return a.nomAffiche.localeCompare(b.nomAffiche, 'fr', { sensitivity: 'base' });
-    });
-
-    const totalGeneral = currentFilteredList.length;
-    let minCount = Infinity, minElem = Infinity, minAgents = [];
-    let maxCount = -Infinity, maxElem = -Infinity, maxAgents = [];
-
-    agentsTries.forEach(agent => {
-        const refCount = groupesParAgent[agent].length;
-        const elemCount = localElementsCount[agent] || 0;
-        if (refCount < minCount || (refCount === minCount && elemCount < minElem)) {
-            minCount = refCount; minElem = elemCount; minAgents = [agent];
-        } else if (refCount === minCount && elemCount === minElem) {
-            minAgents.push(agent);
-        }
-        if (refCount > maxCount || (refCount === maxCount && elemCount > maxElem)) {
-            maxCount = refCount; maxElem = elemCount; maxAgents = [agent];
-        } else if (refCount === maxCount && elemCount === maxElem) {
-            maxAgents.push(agent);
-        }
-    });
-
-    const minAgentText = `${minAgents.join(", ")} (${minElem} élém.)`;
-    const maxAgentText = `${maxAgents.join(", ")} (${maxElem} élém.)`;
-
-    let faibleCount = Infinity, faibleElem = Infinity, faibleAgents = [];
-    let fortCount = -Infinity, fortElem = -Infinity, fortAgents = [];
-
-    agentsIndividuelsTries.forEach(agObj => {
-        const refCount = agObj.total;
-        const elemCount = individualElementsCount[agObj.nomAffiche.toUpperCase()] || 0;
-        if (refCount < faibleCount || (refCount === faibleCount && elemCount < faibleElem)) {
-            faibleCount = refCount; faibleElem = elemCount; faibleAgents = [agObj.nomAffiche];
-        } else if (refCount === faibleCount && elemCount === faibleElem) {
-            faibleAgents.push(agObj.nomAffiche);
-        }
-        if (refCount > fortCount || (refCount === fortCount && elemCount > fortElem)) {
-            fortCount = refCount; fortElem = elemCount; fortAgents = [agObj.nomAffiche];
-        } else if (refCount === fortCount && elemCount === fortElem) {
-            fortAgents.push(agObj.nomAffiche);
-        }
-    });
-
-    const faibleAgentText = `${faibleAgents.join(", ")} (${faibleElem} élém.)`;
-    const fortAgentText = `${fortAgents.join(", ")} (${fortElem} élém.)`;
-    const leftRows = [];
-    agentsTries.forEach(agent => {
-        const liste = groupesParAgent[agent];
-        leftRows.push({ type: "agent-header", text: `AGENT : ${agent}` });
-        leftRows.push({ type: "col-header" });
-        liste.forEach((row, idx) => {
-            leftRows.push({ type: "data", index: idx + 1, ...row, odd: idx % 2 !== 0 });
-        });
-        leftRows.push({ type: "total", agent: agent, count: liste.length });
-        leftRows.push({ type: "spacer" });
-    });
-
-    const totalGridRows = Math.max(leftRows.length, agentsIndividuelsTries.length + 4);
-    const finalGridRows = Math.max(totalGridRows, 13);
-    const bdr = "border: 1px solid #94a3b8;";
-    const cellPad = "padding: 3px 8px; vertical-align: middle;";
-
-    let tableHtml = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://w3.org">';
-    tableHtml += '<head><meta charset="UTF-8"><\/head><body>';
-    tableHtml += '<table style="border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt;">';
-    tableHtml += '<colgroup><col width="45"><col width="105"><col width="175"><col width="125"><col width="25"><col width="25"><col width="25"><col width="185"><col width="55"><col width="190"><col width="190"><\/colgroup><tbody>';
-    tableHtml += '<tr style="height: 36px;"><td colspan="4" style="font-size: 22pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">DETAILS<\/td><td><\/td><td><\/td><td><\/td><td colspan="4" style="font-size: 22pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">EVALUATION AGENT<\/td><\/tr>';
-    tableHtml += '<tr style="height: 14px;"><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><\/tr>';
-
-    for (let r = 0; r < finalGridRows; r++) {
-        const rowHeight = (r === 7 || r === 11) ? "42px" : "24px";
-        tableHtml += `<tr style="height: ${rowHeight};">`;
-
-        const leftItem = leftRows[r];
-        if (!leftItem || leftItem.type === "spacer") {
-            tableHtml += `<td colspan="4" style="${cellPad}"><\/td>`;
-        } else if (leftItem.type === "agent-header") {
-            tableHtml += `<td colspan="4" style="background-color: #1f4e78; color: #ffffff; font-weight: bold; text-align: left; ${cellPad} ${bdr}">${leftItem.text}<\/td>`;
-        } else if (leftItem.type === "col-header") {
-            tableHtml += `<td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">N°<\/td><td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${dateColHeader}<\/td><td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">Référence<\/td><td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">Famille<\/td>`;
-        } else if (leftItem.type === "data") {
-            const bg = leftItem.odd ? "#f8fafc" : "#ffffff";
-            tableHtml += `<td style="background-color: ${bg}; text-align: center; ${cellPad} ${bdr}">${leftItem.index}<\/td><td style="background-color: ${bg}; text-align: center; ${cellPad} ${bdr}">${leftItem.date}<\/td><td style="background-color: ${bg}; font-weight: bold; ${cellPad} ${bdr}">${leftItem.ref}<\/td><td style="background-color: ${bg}; ${cellPad} ${bdr}">${leftItem.famille}<\/td>`;
-        } else if (leftItem.type === "total") {
-            tableHtml += `<td colspan="3" style="background-color: #e9edf4; color: #1f4e78; font-weight: bold; text-align: right; ${cellPad} ${bdr}">TOTAL RÉFÉRENCES (${leftItem.agent}) :<\/td><td style="background-color: #e9edf4; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${leftItem.count}<\/td>`;
-        }
-
-        tableHtml += '<td colspan="3"><\/td>';
-
-        if (r === 0) {
-            tableHtml += `<td colspan="2" style="background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENTS ACTIFS (${agentsIndividuelsTries.length})<\/td>`;
-        } else if (r <= agentsIndividuelsTries.length) {
-            const agObj = agentsIndividuelsTries[r - 1];
-            const rowBg = (r % 2 === 0) ? "#f8fafc" : "#ffffff";
-            tableHtml += `<td style="background-color: ${rowBg}; color: #0f172a; ${cellPad} ${bdr}">${agObj.nomAffiche}<\/td><td style="background-color: ${rowBg}; color: #0f172a; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${agObj.total}<\/td>`;
-        } else {
-            tableHtml += '<td colspan="2"><\/td>';
-        }
-
-        if (r === 0) {
-            tableHtml += `<td colspan="2" style="background-color: #1d4ed8; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">TOTAL GÉNÉRAL RÉFÉRENCES<\/td>`;
-        } else if (r === 1) {
-            tableHtml += `<td colspan="2" style="background-color: #eff6ff; color: #1e3a8a; font-weight: bold; font-size: 14pt; text-align: center; ${cellPad} ${bdr}">${totalGeneral}<\/td>`;
-        } else if (r === 2) {
-            tableHtml += `<td colspan="2" style="background-color: #0369a1; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">TOTAL SEMAINE RÉFÉRENCES<\/td>`;
-        } else if (r === 3) {
-            tableHtml += `<td colspan="2" style="background-color: #e0f2fe; color: #0c4a6e; font-weight: bold; font-size: 14pt; text-align: center; ${cellPad} ${bdr}">${totalSemaineExcel}<\/td>`;
-        } else if (r === 5) {
-            tableHtml += `<td style="background-color: #b91c1c; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">MIN RÉFÉRENCE<\/td><td style="background-color: #15803d; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">MAX RÉFÉRENCE<\/td>`;
-        } else if (r === 6) {
-            tableHtml += `<td style="background-color: #fef2f2; color: #991b1b; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${minCount}<\/td><td style="background-color: #f0fdf4; color: #166534; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${maxCount}<\/td>`;
-        } else if (r === 7) {
-            tableHtml += `<td style="background-color: #fef2f2; color: #7f1d1d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${minAgentText}<\/td><td style="background-color: #f0fdf4; color: #14532d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${maxAgentText}<\/td>`;
-        } else if (r === 9) {
-            tableHtml += `<td style="background-color: #b91c1c; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENT FAIBLE<\/td><td style="background-color: #15803d; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENT FORT<\/td>`;
-        } else if (r === 10) {
-            tableHtml += `<td style="background-color: #fef2f2; color: #991b1b; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${faibleCount}<\/td><td style="background-color: #f0fdf4; color: #166534; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${fortCount}<\/td>`;
-        } else if (r === 11) {
-            tableHtml += `<td style="background-color: #fef2f2; color: #7f1d1d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${faibleAgentText}<\/td><td style="background-color: #f0fdf4; color: #14532d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${fortAgentText}<\/td>`;
-        } else {
-            tableHtml += '<td colspan="2"><\/td>';
-        }
-
-        tableHtml += '<\/tr>';
+    const leftItem = leftRows[r];
+    if (!leftItem || leftItem.type === "spacer") {
+      tableHtml += `<td colspan="4" style="${cellPad}"><\/td>`;
+    } else if (leftItem.type === "agent-header") {
+      tableHtml += `<td colspan="4" style="background-color: #1f4e78; color: #ffffff; font-weight: bold; text-align: left; ${cellPad} ${bdr}">${leftItem.text}<\/td>`;
+    } else if (leftItem.type === "col-header") {
+      tableHtml += `<td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">N°<\/td><td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${dateColHeader}<\/td><td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">Référence<\/td><td style="background-color: #d9e1f2; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">Famille<\/td>`;
+    } else if (leftItem.type === "data") {
+      const bg = leftItem.odd ? "#f8fafc" : "#ffffff";
+      tableHtml += `<td style="background-color: ${bg}; text-align: center; ${cellPad} ${bdr}">${leftItem.index}<\/td><td style="background-color: ${bg}; text-align: center; ${cellPad} ${bdr}">${leftItem.date}<\/td><td style="background-color: ${bg}; font-weight: bold; ${cellPad} ${bdr}">${leftItem.ref}<\/td><td style="background-color: ${bg}; ${cellPad} ${bdr}">${leftItem.famille}<\/td>`;
+    } else if (leftItem.type === "total") {
+      tableHtml += `<td colspan="3" style="background-color: #e9edf4; color: #1f4e78; font-weight: bold; text-align: right; ${cellPad} ${bdr}">TOTAL RÉFÉRENCES (${leftItem.agent}) :<\/td><td style="background-color: #e9edf4; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${leftItem.count}<\/td>`;
     }
 
-    tableHtml += '<\/tbody><\/table><\/body><\/html>';
+    tableHtml += '<td colspan="3"><\/td>';
 
-    const blob = new Blob(["\ufeff", tableHtml], { type: "application/vnd.ms-excel;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `Suivi_Saisie_${selectedIsoDate}_${agentSuffix}${pageSuffix}.xls`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    if (r === 0) {
+      tableHtml += `<td colspan="2" style="background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENTS ACTIFS (${agentsIndividuelsTries.length})<\/td>`;
+    } else if (r <= agentsIndividuelsTries.length) {
+      const agObj = agentsIndividuelsTries[r - 1];
+      const rowBg = (r % 2 === 0) ? "#f8fafc" : "#ffffff";
+      tableHtml += `<td style="background-color: ${rowBg}; color: #0f172a; ${cellPad} ${bdr}">${agObj.nomAffiche}<\/td><td style="background-color: ${rowBg}; color: #0f172a; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${agObj.total}<\/td>`;
+    } else {
+      tableHtml += '<td colspan="2"><\/td>';
+    }
+
+    if (r === 0) {
+      tableHtml += `<td colspan="2" style="background-color: #1d4ed8; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">TOTAL GÉNÉRAL RÉFÉRENCES<\/td>`;
+    } else if (r === 1) {
+      tableHtml += `<td colspan="2" style="background-color: #eff6ff; color: #1e3a8a; font-weight: bold; font-size: 14pt; text-align: center; ${cellPad} ${bdr}">${totalGeneral}<\/td>`;
+    } else if (r === 2) {
+      tableHtml += `<td colspan="2" style="background-color: #0369a1; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">TOTAL SEMAINE RÉFÉRENCES<\/td>`;
+    } else if (r === 3) {
+      tableHtml += `<td colspan="2" style="background-color: #e0f2fe; color: #0c4a6e; font-weight: bold; font-size: 14pt; text-align: center; ${cellPad} ${bdr}">${totalSemaineExcel}<\/td>`;
+    } else if (r === 5) {
+      tableHtml += `<td style="background-color: #b91c1c; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">MIN RÉFÉRENCE<\/td><td style="background-color: #15803d; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">MAX RÉFÉRENCE<\/td>`;
+    } else if (r === 6) {
+      tableHtml += `<td style="background-color: #fef2f2; color: #991b1b; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${minCount}<\/td><td style="background-color: #f0fdf4; color: #166534; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${maxCount}<\/td>`;
+    } else if (r === 7) {
+      tableHtml += `<td style="background-color: #fef2f2; color: #7f1d1d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${minAgentText}<\/td><td style="background-color: #f0fdf4; color: #14532d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${maxAgentText}<\/td>`;
+    } else if (r === 9) {
+      tableHtml += `<td style="background-color: #b91c1c; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENT FAIBLE<\/td><td style="background-color: #15803d; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENT FORT<\/td>`;
+    } else if (r === 10) {
+      tableHtml += `<td style="background-color: #fef2f2; color: #991b1b; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${faibleCount}<\/td><td style="background-color: #f0fdf4; color: #166534; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${fortCount}<\/td>`;
+    } else if (r === 11) {
+      tableHtml += `<td style="background-color: #fef2f2; color: #7f1d1d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${faibleAgentText}<\/td><td style="background-color: #f0fdf4; color: #14532d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${fortAgentText}<\/td>`;
+    } else {
+      tableHtml += '<td colspan="2"><\/td>';
+    }
+
+    tableHtml += '<\/tr>';
+  }
+
+  tableHtml += '<\/tbody><\/table><\/body><\/html>';
+
+  const blob = new Blob(["\ufeff", tableHtml], { type: "application/vnd.ms-excel;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Suivi_Saisie_${selectedIsoDate}_${agentSuffix}${pageSuffix}.xls`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 }
 
 window.addEventListener("DOMContentLoaded", () => {
-    dessinerGraduationsCompteur();
-    initDateInput();
-    chargerDonnees();
-    setInterval(chargerDonnees, 15000);
+  dessinerGraduationsCompteur();
+  initDateInput();
+  chargerDonnees();
+  setInterval(chargerDonnees, 15000);
 });
 </script>
 </body>
