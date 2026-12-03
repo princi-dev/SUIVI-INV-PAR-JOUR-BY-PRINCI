@@ -1501,6 +1501,8 @@ function exporterExcel() {
 
   currentFilteredList.forEach(item => {
     const agentGroupe = item["Agent"] || "Tsy voalaza";
+    const familleVal = (item["Famille"] || "").trim().toUpperCase();
+
     if (!groupesParAgent[agentGroupe]) {
       groupesParAgent[agentGroupe] = [];
     }
@@ -1521,7 +1523,17 @@ function exporterExcel() {
       if (!dejaComptePourCetteRef.has(cle)) {
         dejaComptePourCetteRef.add(cle);
         if (!agentsIndividuelsMap[cle]) {
-          agentsIndividuelsMap[cle] = { nomAffiche: nom, total: 0 };
+          agentsIndividuelsMap[cle] = {
+            nomAffiche: nom,
+            tissu: 0,
+            accessoire: 0,
+            total: 0
+          };
+        }
+        if (familleVal.includes("TISSU")) {
+          agentsIndividuelsMap[cle].tissu += 1;
+        } else if (familleVal.includes("ACCESSOIRE")) {
+          agentsIndividuelsMap[cle].accessoire += 1;
         }
         agentsIndividuelsMap[cle].total += 1;
       }
@@ -1616,22 +1628,42 @@ function exporterExcel() {
     leftRows.push({ type: "spacer" });
   });
 
-  const totalGridRows = Math.max(leftRows.length, agentsIndividuelsTries.length + 4);
+  const totalGridRows = Math.max(leftRows.length, agentsIndividuelsTries.length + 3);
   const finalGridRows = Math.max(totalGridRows, 13);
   const bdr = "border: 1px solid #94a3b8;";
-  const cellPad = "padding: 3px 8px; vertical-align: middle;";
+  const cellPad = "padding: 4px 10px; vertical-align: middle;";
 
   let tableHtml = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://w3.org">';
   tableHtml += '<head><meta charset="UTF-8"><\/head><body>';
   tableHtml += '<table style="border-collapse: collapse; font-family: Calibri, Arial, sans-serif; font-size: 11pt;">';
-  tableHtml += '<colgroup><col width="45"><col width="105"><col width="175"><col width="125"><col width="25"><col width="25"><col width="25"><col width="185"><col width="55"><col width="190"><col width="190"><\/colgroup><tbody>';
-  tableHtml += '<tr style="height: 36px;"><td colspan="4" style="font-size: 22pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">DETAILS<\/td><td><\/td><td><\/td><td><\/td><td colspan="4" style="font-size: 22pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">EVALUATION AGENT<\/td><\/tr>';
-  tableHtml += '<tr style="height: 14px;"><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><td><\/td><\/tr>';
+  
+  // 4 cols DETAILS + 2 cols vide + 2 cols EVALUATION + 2 cols vide + 4 cols RAPPORT DE PRODUCTION
+  tableHtml += '<colgroup><col width="45"><col width="105"><col width="175"><col width="125"><col width="25"><col width="25"><col width="190"><col width="190"><col width="25"><col width="25"><col width="185"><col width="95"><col width="115"><col width="95"><\/colgroup><tbody>';
+  
+  // Andalana 1 : Lohateny lehibe eo ambony indrindra
+  tableHtml += '<tr style="height: 38px;">';
+  tableHtml += '<td colspan="4" style="font-size: 20pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">DETAILS<\/td>';
+  tableHtml += '<td><\/td><td><\/td>';
+  tableHtml += '<td colspan="2" style="font-size: 20pt; font-weight: bold; color: #1f4e78; text-align: center; vertical-align: middle; padding: 4px 8px;">EVALUATION AGENT<\/td>';
+  tableHtml += '<td><\/td><td><\/td>';
+  tableHtml += '<td colspan="4" style="font-size: 20pt; font-weight: bold; color: #1e293b; text-align: center; vertical-align: middle; padding: 4px 8px;">RAPPORT DE PRODUCTION<\/td>';
+  tableHtml += '<\/tr>';
+
+  // Andalana 2 : Daty voafidy eo ambanin'ny lohateny tsirairay
+  const dateStyle = 'font-size: 11pt; font-weight: bold; color: #475569; text-align: center; vertical-align: middle;';
+  tableHtml += '<tr style="height: 22px;">';
+  tableHtml += `<td colspan="4" style="${dateStyle}">Date : ${targetDateStr}<\/td>`;
+  tableHtml += '<td><\/td><td><\/td>';
+  tableHtml += `<td colspan="2" style="${dateStyle}">Date : ${targetDateStr}<\/td>`;
+  tableHtml += '<td><\/td><td><\/td>';
+  tableHtml += `<td colspan="4" style="${dateStyle}">Date : ${targetDateStr}<\/td>`;
+  tableHtml += '<\/tr>';
 
   for (let r = 0; r < finalGridRows; r++) {
-    const rowHeight = (r === 7 || r === 11) ? "42px" : "24px";
+    const rowHeight = (r === 7 || r === 11) ? "42px" : "25px";
     tableHtml += `<tr style="height: ${rowHeight};">`;
 
+    // 1. TABILAO DETAILS (Ankavia)
     const leftItem = leftRows[r];
     if (!leftItem || leftItem.type === "spacer") {
       tableHtml += `<td colspan="4" style="${cellPad}"><\/td>`;
@@ -1646,18 +1678,10 @@ function exporterExcel() {
       tableHtml += `<td colspan="3" style="background-color: #e9edf4; color: #1f4e78; font-weight: bold; text-align: right; ${cellPad} ${bdr}">TOTAL RÉFÉRENCES (${leftItem.agent}) :<\/td><td style="background-color: #e9edf4; color: #1f4e78; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${leftItem.count}<\/td>`;
     }
 
-    tableHtml += '<td colspan="3"><\/td>';
+    // Elanelana 1
+    tableHtml += '<td colspan="2"><\/td>';
 
-    if (r === 0) {
-      tableHtml += `<td colspan="2" style="background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENTS ACTIFS (${agentsIndividuelsTries.length})<\/td>`;
-    } else if (r <= agentsIndividuelsTries.length) {
-      const agObj = agentsIndividuelsTries[r - 1];
-      const rowBg = (r % 2 === 0) ? "#f8fafc" : "#ffffff";
-      tableHtml += `<td style="background-color: ${rowBg}; color: #0f172a; ${cellPad} ${bdr}">${agObj.nomAffiche}<\/td><td style="background-color: ${rowBg}; color: #0f172a; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${agObj.total}<\/td>`;
-    } else {
-      tableHtml += '<td colspan="2"><\/td>';
-    }
-
+    // 2. TABILAO EVALUATION AGENT (Afovoany)
     if (r === 0) {
       tableHtml += `<td colspan="2" style="background-color: #1d4ed8; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">TOTAL GÉNÉRAL RÉFÉRENCES<\/td>`;
     } else if (r === 1) {
@@ -1667,7 +1691,7 @@ function exporterExcel() {
     } else if (r === 3) {
       tableHtml += `<td colspan="2" style="background-color: #e0f2fe; color: #0c4a6e; font-weight: bold; font-size: 14pt; text-align: center; ${cellPad} ${bdr}">${totalSemaineExcel}<\/td>`;
     } else if (r === 5) {
-      tableHtml += `<td style="background-color: #b91c1c; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">MIN RÉFÉRENCE<\/td><td style="background-color: #15803d; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">MAX RÉFÉRENCE<\/td>`;
+      tableHtml += `<td style="background-color: #b91c1c; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">BINÔME FAIBLE<\/td><td style="background-color: #15803d; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">BINÔME FORT<\/td>`;
     } else if (r === 6) {
       tableHtml += `<td style="background-color: #fef2f2; color: #991b1b; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${minCount}<\/td><td style="background-color: #f0fdf4; color: #166534; font-weight: bold; font-size: 12pt; text-align: center; ${cellPad} ${bdr}">${maxCount}<\/td>`;
     } else if (r === 7) {
@@ -1680,6 +1704,25 @@ function exporterExcel() {
       tableHtml += `<td style="background-color: #fef2f2; color: #7f1d1d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${faibleAgentText}<\/td><td style="background-color: #f0fdf4; color: #14532d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${fortAgentText}<\/td>`;
     } else {
       tableHtml += '<td colspan="2"><\/td>';
+    }
+    // Elanelana 2 (manasaraka ny tabilao RAPPORT DE PRODUCTION)
+    tableHtml += '<td colspan="2"><\/td>';
+
+    // 3. TABILAO RAPPORT DE PRODUCTION MITOKANA (Ankavanana - 4 tsanganana)
+    if (r === 0) {
+      tableHtml += `<td style="background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">AGENT ACTIF<\/td>`;
+      tableHtml += `<td style="background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">TISSU<\/td>`;
+      tableHtml += `<td style="background-color: #1e293b; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">ACCESSOIRE<\/td>`;
+      tableHtml += `<td style="background-color: #0f172a; color: #ffffff; font-weight: bold; text-align: center; ${cellPad} ${bdr}">TOTAL<\/td>`;
+    } else if (r <= agentsIndividuelsTries.length) {
+      const agObj = agentsIndividuelsTries[r - 1];
+      const rowBg = (r % 2 === 0) ? "#f8fafc" : "#ffffff";
+      tableHtml += `<td style="background-color: ${rowBg}; color: #0f172a; font-weight: 500; ${cellPad} ${bdr}">${agObj.nomAffiche}<\/td>`;
+      tableHtml += `<td style="background-color: ${rowBg}; color: #b91c1c; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${agObj.tissu}<\/td>`;
+      tableHtml += `<td style="background-color: ${rowBg}; color: #15803d; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${agObj.accessoire}<\/td>`;
+      tableHtml += `<td style="background-color: #e2e8f0; color: #0f172a; font-weight: bold; text-align: center; ${cellPad} ${bdr}">${agObj.total}<\/td>`;
+    } else {
+      tableHtml += '<td colspan="4"><\/td>';
     }
 
     tableHtml += '<\/tr>';
